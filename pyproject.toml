@@ -1,0 +1,18 @@
+[project]
+name = "plamo-3-translate"
+version = "0.1.0"
+description = "Local PLaMo 3 Translate Web UI powered by mlx-lm"
+readme = "README.md"
+requires-python = ">=3.11, <3.14"
+dependencies = [
+    "fastapi",
+    "huggingface-hub",
+    "mlx",
+    "mlx-lm",
+    "numba",
+    "transformers",
+    "uvicorn[standard]",
+]
+
+[project.scripts]
+plamo-translate = "main:cli"

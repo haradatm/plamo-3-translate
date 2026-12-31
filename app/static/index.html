@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="ja" data-theme="light">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PDF Translator — Local MLX</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Compact Top Toolbar -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="app-title">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+            <polyline points="14 2 14 8 20 8"/>
+            <line x1="8" x2="16" y1="13" y2="13"/>
+            <line x1="8" x2="13" y1="17" y2="17"/>
+          </svg>
+          <span>PDF Translator</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="model-status-pill" id="modelStatusPill" title="モデル状態">
+          <span class="status-dot" id="statusDot"></span>
+          <span class="status-label" id="statusLabel">確認中...</span>
+        </div>
+
+        <div class="model-selector-wrap">
+          <label for="modelSelect" class="sr-only">使用モデル</label>
+          <select id="modelSelect" class="model-select" aria-label="使用するMLXモデルを選択">
+            <option value="pfnet/plamo-3-translate-0.8b-MLX-4bit">pfnet/plamo-3-translate-0.8b-MLX-4bit</option>
+          </select>
+          <svg class="select-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>
+          </svg>
+        </div>
+
+        <button type="button" class="icon-btn" id="refreshModelsBtn" title="hf download 済みモデルを再スキャン" aria-label="モデル一覧を再スキャン">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/>
+            <path d="M3 3v5h5"/>
+            <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/>
+            <path d="M16 16h5v5"/>
+          </svg>
+        </button>
+
+        <button type="button" class="toolbar-btn" id="openModelModalBtn">モデル管理</button>
+
+        <div class="theme-switcher" role="radiogroup" aria-label="配色テーマ">
+          <button type="button" class="theme-btn" data-theme-value="light" role="radio" aria-checked="true" title="ライト">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme-value="dark" role="radio" aria-checked="false" title="ダーク">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          </button>
+          <button type="button" class="theme-btn" data-theme-value="system" role="radio" aria-checked="false" title="システム設定">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="20" height="14" x="2" y="3" rx="2"/><line x1="8" x2="16" y1="21" y2="21"/><line x1="12" x2="12" y1="17" y2="21"/></svg>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Split Workspace: Left = PDF Viewer, Right = Source (Top) + Target (Bottom) -->
+    <main class="workspace" id="workspace">
+      <!-- Left Pane: PDF Viewer -->
+      <section class="pdf-pane" id="pdfPane" aria-label="PDF ビューア">
+        <!-- Row 1: PDF Source Input (URL + Local File Upload) -->
+        <div class="pdf-toolbar pdf-source-bar">
+          <form class="pdf-url-form" id="pdfUrlForm">
+            <input
+              type="url"
+              id="pdfUrlInput"
+              class="pdf-url-input"
+              placeholder="PDF の URL を入力（arXiv / OpenReview / PDF 直リンク）"
+              aria-label="PDF の URL"
+            />
+            <button type="submit" class="toolbar-btn primary-btn" id="loadPdfUrlBtn">URL 読込</button>
+          </form>
+
+          <label class="toolbar-btn file-upload-btn" for="pdfFileInput" title="ローカル PDF ファイルを開く">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
+              <polyline points="17 8 12 3 7 8"/>
+              <line x1="12" x2="12" y1="3" y2="15"/>
+            </svg>
+            <span>ファイル</span>
+            <input type="file" id="pdfFileInput" accept="application/pdf,.pdf" hidden />
+          </label>
+        </div>
+
+        <!-- Row 2: PDF Interaction Mode, Extraction Options, Page/Zoom Controls -->
+        <div class="pdf-toolbar pdf-controls-bar">
+          <div class="mode-switch" role="group" aria-label="選択モード">
+            <button type="button" class="mode-btn active" id="modeTextBtn" data-mode="text" title="PDF上のテキストをドラッグ選択して原文へ挿入">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>
+              <span>テキスト選択</span>
+            </button>
+            <button type="button" class="mode-btn" id="modeOcrBtn" data-mode="ocr" title="範囲をドラッグして画像OCRでテキストを抽出し原文へ挿入">
+              <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="8" height="8" x="8" y="8" rx="1"/></svg>
+              <span>範囲 OCR</span>
+            </button>
+          </div>
+
+          <div class="pdf-option-checks">
+            <label class="mini-check" title="論文PDFの途中改行やハイフン分断を自動で結合">
+              <input type="checkbox" id="joinLinesCheck" checked />
+              <span>改行整形</span>
+            </label>
+            <label class="mini-check" title="原文エリアを上書きせず末尾に追記">
+              <input type="checkbox" id="appendModeCheck" />
+              <span>追記</span>
+            </label>
+            <label class="mini-check" title="PDFから原文へ挿入した直後に自動で翻訳を開始">
+              <input type="checkbox" id="autoTranslateCheck" checked />
+              <span>自動翻訳</span>
+            </label>
+          </div>
+
+          <div class="pdf-nav-group">
+            <button type="button" class="mini-icon-btn" id="prevPageBtn" title="前のページ" disabled>‹</button>
+            <span class="page-indicator" id="pageIndicator">- / -</span>
+            <button type="button" class="mini-icon-btn" id="nextPageBtn" title="次のページ" disabled>›</button>
+            <span class="toolbar-sep"></span>
+            <button type="button" class="mini-icon-btn" id="zoomOutBtn" title="縮小" disabled>−</button>
+            <span class="zoom-indicator" id="zoomIndicator">100%</span>
+            <button type="button" class="mini-icon-btn" id="zoomInBtn" title="拡大" disabled>+</button>
+            <button type="button" class="mini-text-btn" id="zoomFitBtn" title="幅に合わせる" disabled>幅</button>
+          </div>
+        </div>
+
+        <!-- PDF Status / OCR Toast -->
+        <div class="pdf-status-bar" id="pdfStatusBar" hidden></div>
+
+        <!-- PDF Scrollable Viewport -->
+        <div class="pdf-viewport" id="pdfViewport">
+          <div class="pdf-empty-state" id="pdfEmptyState">
+            <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7.5L14.5 2z"/>
+              <polyline points="14 2 14 8 20 8"/>
+              <path d="M12 18v-6"/>
+              <path d="m9 15 3-3 3 3"/>
+            </svg>
+            <p class="empty-title">PDF をここにドロップ、または上で読み込む</p>
+            <p class="empty-sub">ローカルの論文 PDF ファイル、または URL（arXiv / OpenReview 等）を指定できます。<br/>表示後はテキストのドラッグ選択、または「範囲 OCR」で原文エリアへ挿入できます。</p>
+            <button type="button" class="toolbar-btn primary-btn" id="emptyUploadBtn">PDF ファイルを選択</button>
+          </div>
+
+          <div class="pdf-pages" id="pdfPages"></div>
+
+          <!-- Floating Action Popover for Dragged Text Selection -->
+          <div class="selection-popover" id="selectionPopover" hidden>
+            <button type="button" class="selection-action-btn" id="insertSelectionBtn">原文へ挿入</button>
+            <button type="button" class="selection-action-btn primary" id="insertAndTranslateBtn">挿入して翻訳</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Resizable Vertical Divider -->
+      <div class="split-divider" id="splitDivider" role="separator" aria-orientation="vertical" title="ドラッグして幅を調整"></div>
+
+      <!-- Right Pane: Source (Top) + Target (Bottom) -->
+      <section class="translate-pane" id="translatePane" aria-label="翻訳エリア">
+        <!-- Upper Half: Source Panel -->
+        <div class="panel panel-source" id="sourcePanel">
+          <div class="panel-header">
+            <div class="panel-header-left">
+              <span class="panel-label">原文</span>
+              <div class="lang-combobox" data-side="source">
+                <button type="button" class="lang-trigger" id="sourceLangTrigger" aria-label="原文の言語" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="lang-trigger-label" id="sourceLangLabel">英語</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>
+                  </svg>
+                </button>
+                <div class="lang-popover" id="sourceLangPopover" role="listbox" hidden>
+                  <div class="lang-search-wrap">
+                    <input type="text" class="lang-search" id="sourceLangSearch" placeholder="言語を検索..." aria-label="原文の言語を検索" />
+                  </div>
+                  <ul class="lang-list" id="sourceLangList"></ul>
+                </div>
+              </div>
+
+              <button type="button" class="swap-inline-btn" id="swapBtn" aria-label="原文と訳文を入れ替える" title="原文と訳文を入れ替える">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m3 16 4 4 4-4"/><path d="M7 20V4"/>
+                  <path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>
+                </svg>
+              </button>
+            </div>
+
+            <div class="panel-header-right">
+              <button type="button" class="advanced-toggle" id="advancedToggle" aria-expanded="false" aria-controls="advancedBody" title="文脈・用語集オプション">
+                <span>詳細</span>
+                <span class="advanced-badge" id="advancedCountBadge" hidden></span>
+              </button>
+
+              <button type="button" class="translate-btn" id="translateBtn">
+                <svg class="translate-btn-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/>
+                  <path d="m22 22-5-10-5 10"/><path d="M14 18h6"/>
+                </svg>
+                <span id="translateBtnText">翻訳する</span>
+              </button>
+            </div>
+          </div>
+
+          <!-- Collapsible Context & Glossary inside Source Panel -->
+          <div class="advanced-body" id="advancedBody" hidden>
+            <div class="advanced-grid">
+              <div class="advanced-field">
+                <label for="contextInput" class="advanced-label">文脈（Context）</label>
+                <textarea
+                  id="contextInput"
+                  class="advanced-textarea"
+                  rows="2"
+                  placeholder="例: 機械学習分野の学術論文です。専門用語は自然な日本語にしてください。"
+                ></textarea>
+              </div>
+              <div class="advanced-field">
+                <div class="glossary-header">
+                  <span class="advanced-label">用語集（Glossary）</span>
+                  <button type="button" class="add-glossary-btn" id="addGlossaryBtn">+ 追加</button>
+                </div>
+                <div class="glossary-list" id="glossaryList"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel-body">
+            <textarea
+              id="sourceText"
+              class="panel-textarea"
+              placeholder="原文を入力するか、左側の PDF からテキスト選択・範囲 OCR で挿入してください"
+              spellcheck="false"
+              maxlength="50000"
+            ></textarea>
+            <button type="button" class="clear-btn" id="clearBtn" aria-label="原文をクリア" hidden>
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+              </svg>
+            </button>
+          </div>
+
+          <div class="panel-footer">
+            <span class="char-counter" id="charCounter">文字数: 0 / 50,000</span>
+            <span class="shortcut-hint">⌘ / Ctrl + Enter で翻訳</span>
+          </div>
+        </div>
+
+        <!-- Error Banner -->
+        <div class="error-banner" id="errorBanner" hidden role="alert"></div>
+
+        <!-- Lower Half: Target Panel -->
+        <div class="panel panel-target" id="targetPanel">
+          <div class="panel-header">
+            <div class="panel-header-left">
+              <span class="panel-label">訳文</span>
+              <div class="lang-combobox" data-side="target">
+                <button type="button" class="lang-trigger" id="targetLangTrigger" aria-label="訳文の言語" aria-haspopup="listbox" aria-expanded="false">
+                  <span class="lang-trigger-label" id="targetLangLabel">日本語</span>
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>
+                  </svg>
+                </button>
+                <div class="lang-popover" id="targetLangPopover" role="listbox" hidden>
+                  <div class="lang-search-wrap">
+                    <input type="text" class="lang-search" id="targetLangSearch" placeholder="言語を検索..." aria-label="訳文の言語を検索" />
+                  </div>
+                  <ul class="lang-list" id="targetLangList"></ul>
+                </div>
+              </div>
+
+              <!-- English Notation Selector -->
+              <div class="sub-option-group" id="englishVariantGroup" hidden>
+                <span class="panel-label">表記</span>
+                <div class="inline-select-wrap">
+                  <select id="englishVariantSelect" class="inline-select" aria-label="英語の表記">
+                    <option value="unspecified">指定なし</option>
+                    <option value="us">アメリカ</option>
+                    <option value="uk">イギリス</option>
+                  </select>
+                  <svg class="select-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>
+                  </svg>
+                </div>
+              </div>
+
+              <!-- Japanese Style Selector -->
+              <div class="sub-option-group" id="japaneseFormGroup">
+                <span class="panel-label">文体</span>
+                <div class="inline-select-wrap">
+                  <select id="japaneseFormSelect" class="inline-select" aria-label="日本語の文体">
+                    <option value="unspecified">指定なし</option>
+                    <option value="polite">です・ます調</option>
+                    <option value="plain">だ・である調</option>
+                  </select>
+                  <svg class="select-chevron" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/>
+                  </svg>
+                </div>
+              </div>
+            </div>
+
+            <div class="target-actions" id="targetActions" hidden>
+              <button type="button" class="accent-btn" id="copyBtn" title="訳文をコピー">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                </svg>
+                <span id="copyBtnLabel">コピー</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="panel-body">
+            <textarea
+              id="targetText"
+              class="panel-textarea"
+              readonly
+              placeholder=""
+              spellcheck="false"
+            ></textarea>
+            <div class="loading-dots" id="loadingDots" hidden aria-live="polite" aria-label="翻訳中">
+              <span class="dot"></span>
+              <span class="dot"></span>
+              <span class="dot"></span>
+            </div>
+          </div>
+
+          <div class="panel-footer">
+            <span class="footer-meta" id="footerMemoryMeta">MLX Memory: -</span>
+            <span class="metrics-text" id="metricsText"></span>
+          </div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Model Manager Modal -->
+  <div class="modal-backdrop" id="modelModalBackdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="modelModalTitle">
+      <div class="modal-header">
+        <h2 id="modelModalTitle" class="modal-title">ローカル MLX モデル管理</h2>
+        <button type="button" class="icon-btn" id="closeModelModalBtn" aria-label="閉じる">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M18 6 6 18"/><path d="m6 6 12 12"/>
+          </svg>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          キャッシュ（<code id="cacheDirPath">~/.cache/huggingface/hub</code>）内のダウンロード済みモデルを切り替えできます。
+        </p>
+        <div class="modal-model-list" id="modalModelList"></div>
+        <div class="custom-model-form">
+          <label for="customModelInput" class="advanced-label">任意のモデル ID またはローカルパスを指定して読み込み</label>
+          <div class="custom-model-row">
+            <input
+              type="text"
+              id="customModelInput"
+              class="custom-model-input"
+              placeholder="例: pfnet/plamo-3-translate-2b-MLX-4bit または /path/to/model"
+            />
+            <button type="button" class="primary-dark-btn" id="loadCustomModelBtn">読み込む</button>
+          </div>
+          <p class="modal-hint">
+            新しいモデルは <code>hf download &lt;repo_id&gt;</code> で取得後、再スキャンしてください。
+          </p>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>
