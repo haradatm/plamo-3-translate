@@ -9,6 +9,7 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import xml.etree.ElementTree as ET
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -98,6 +99,76 @@ def _fetch_pdf_bytes(raw_url: str, max_bytes: int = 80 * 1024 * 1024) -> tuple[b
     return data, url
 
 
+def _search_arxiv(query: str, max_results: int = 8) -> list[dict[str, Any]]:
+    """Search arXiv Atom API and return paper metadata with direct PDF links."""
+    q = query.strip()
+    if q:
+        search_query = f"all:{q}"
+        sort_by = "relevance"
+    else:
+        # Default recent AI/ML/NLP papers when submitted with an empty query
+        search_query = "cat:cs.AI OR cat:cs.CL OR cat:cs.LG"
+        sort_by = "submittedDate"
+
+    params = urllib.parse.urlencode(
+        {
+            "search_query": search_query,
+            "start": 0,
+            "max_results": max_results,
+            "sortBy": sort_by,
+            "sortOrder": "descending",
+        }
+    )
+    api_url = f"https://export.arxiv.org/api/query?{params}"
+    req = urllib.request.Request(
+        api_url,
+        headers={"User-Agent": "PDF-Translator-Local-MLX/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        xml_bytes = resp.read()
+
+    ns = {"atom": "http://www.w3.org/2005/Atom"}
+    root = ET.fromstring(xml_bytes)
+    results: list[dict[str, Any]] = []
+
+    for entry in root.findall("atom:entry", ns):
+        raw_id = (entry.findtext("atom:id", default="", namespaces=ns) or "").strip()
+        title = re.sub(r"\s+", " ", (entry.findtext("atom:title", default="", namespaces=ns) or "")).strip()
+        summary = re.sub(r"\s+", " ", (entry.findtext("atom:summary", default="", namespaces=ns) or "")).strip()
+        published = (entry.findtext("atom:published", default="", namespaces=ns) or "")[:10]
+
+        authors = [
+            (a.findtext("atom:name", default="", namespaces=ns) or "").strip()
+            for a in entry.findall("atom:author", ns)
+        ]
+        authors = [a for a in authors if a]
+
+        pdf_url = ""
+        for link in entry.findall("atom:link", ns):
+            if link.attrib.get("title") == "pdf" or link.attrib.get("type") == "application/pdf":
+                pdf_url = link.attrib.get("href", "")
+                break
+        if not pdf_url and "/abs/" in raw_id:
+            pdf_url = raw_id.replace("/abs/", "/pdf/") + ".pdf"
+        if pdf_url.startswith("http://arxiv.org/"):
+            pdf_url = pdf_url.replace("http://arxiv.org/", "https://arxiv.org/", 1)
+
+        arxiv_id = raw_id.rsplit("/", 1)[-1] if raw_id else ""
+        if title and pdf_url:
+            results.append(
+                {
+                    "id": arxiv_id,
+                    "title": title,
+                    "authors": authors[:4],
+                    "author_count": len(authors),
+                    "published": published,
+                    "summary": summary[:220] + ("..." if len(summary) > 220 else ""),
+                    "pdf_url": pdf_url,
+                }
+            )
+    return results
+
+
 def create_app(
     default_model: str | None = None,
     preload: bool = True,
@@ -164,6 +235,20 @@ def create_app(
             )
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/pdf/search")
+    async def search_pdf(
+        q: str = Query(default="", max_length=300),
+        max_results: int = Query(default=8, ge=1, le=20),
+    ) -> dict[str, Any]:
+        try:
+            items = await asyncio.to_thread(_search_arxiv, q, max_results)
+            return {"query": q, "results": items}
+        except Exception as exc:
+            raise HTTPException(
+                status_code=502,
+                detail=f"arXiv 検索に失敗しました: {exc}",
+            ) from exc
 
     @app.get("/api/pdf/fetch")
     async def fetch_pdf(url: str = Query(..., min_length=8)) -> Response:

@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PDF Translator — Local MLX</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/static/styles.css" />
 </head>
 <body>
@@ -67,17 +70,17 @@
     <main class="workspace" id="workspace">
       <!-- Left Pane: PDF Viewer -->
       <section class="pdf-pane" id="pdfPane" aria-label="PDF ビューア">
-        <!-- Row 1: PDF Source Input (URL + Local File Upload) -->
+        <!-- Row 1: PDF Source Input (URL / arXiv Search + Local File Upload) -->
         <div class="pdf-toolbar pdf-source-bar">
           <form class="pdf-url-form" id="pdfUrlForm">
             <input
-              type="url"
+              type="text"
               id="pdfUrlInput"
               class="pdf-url-input"
-              placeholder="PDF の URL を入力（arXiv / OpenReview / PDF 直リンク）"
-              aria-label="PDF の URL"
+              placeholder="PDF の URL、arXiv ID、または論文キーワードを入力して検索"
+              aria-label="PDF の URL または検索キーワード"
             />
-            <button type="submit" class="toolbar-btn primary-btn" id="loadPdfUrlBtn">URL 読込</button>
+            <button type="submit" class="toolbar-btn primary-btn" id="loadPdfUrlBtn">読込 / 検索</button>
           </form>
 
           <label class="toolbar-btn file-upload-btn" for="pdfFileInput" title="ローカル PDF ファイルを開く">
@@ -133,6 +136,15 @@
 
         <!-- PDF Status / OCR Toast -->
         <div class="pdf-status-bar" id="pdfStatusBar" hidden></div>
+
+        <!-- arXiv Search Results Panel -->
+        <div class="arxiv-results-panel" id="arxivResultsPanel" hidden>
+          <div class="arxiv-results-header">
+            <span class="arxiv-results-title" id="arxivResultsTitle">arXiv 検索結果</span>
+            <button type="button" class="mini-icon-btn" id="closeArxivResultsBtn" aria-label="検索結果を閉じる">×</button>
+          </div>
+          <div class="arxiv-results-list" id="arxivResultsList"></div>
+        </div>
 
         <!-- PDF Scrollable Viewport -->
         <div class="pdf-viewport" id="pdfViewport">
@@ -192,6 +204,13 @@
             </div>
 
             <div class="panel-header-right">
+              <button type="button" class="source-copy-btn" id="copySourceBtn" title="原文をコピー" aria-label="原文をコピー" hidden>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <rect width="8" height="4" x="8" y="2" rx="1" ry="1"/>
+                  <path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>
+                </svg>
+              </button>
+
               <button type="button" class="advanced-toggle" id="advancedToggle" aria-expanded="false" aria-controls="advancedBody" title="文脈・用語集オプション">
                 <span>詳細</span>
                 <span class="advanced-badge" id="advancedCountBadge" hidden></span>

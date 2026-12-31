@@ -56,6 +56,10 @@ const els = {
   zoomFitBtn: document.getElementById("zoomFitBtn"),
   zoomIndicator: document.getElementById("zoomIndicator"),
   pdfStatusBar: document.getElementById("pdfStatusBar"),
+  arxivResultsPanel: document.getElementById("arxivResultsPanel"),
+  arxivResultsTitle: document.getElementById("arxivResultsTitle"),
+  arxivResultsList: document.getElementById("arxivResultsList"),
+  closeArxivResultsBtn: document.getElementById("closeArxivResultsBtn"),
   pdfViewport: document.getElementById("pdfViewport"),
   pdfEmptyState: document.getElementById("pdfEmptyState"),
   pdfPages: document.getElementById("pdfPages"),
@@ -84,6 +88,7 @@ const els = {
   sourceText: document.getElementById("sourceText"),
   targetText: document.getElementById("targetText"),
   clearBtn: document.getElementById("clearBtn"),
+  copySourceBtn: document.getElementById("copySourceBtn"),
   charCounter: document.getElementById("charCounter"),
   translateBtn: document.getElementById("translateBtn"),
   translateBtnText: document.getElementById("translateBtnText"),
@@ -185,7 +190,7 @@ function cleanAcademicText(raw) {
     }
     cleaned.push(joined);
   }
-  return cleaned.join("\n\n").trim();
+  return cleaned.join(" ").trim();
 }
 
 function insertIntoSource(text, triggerTranslate = false) {
@@ -193,7 +198,8 @@ function insertIntoSource(text, triggerTranslate = false) {
   if (!value) return;
 
   if (els.appendModeCheck.checked && els.sourceText.value.trim()) {
-    els.sourceText.value = `${els.sourceText.value.trimEnd()}\n\n${value}`;
+    const singleLine = value.replace(/\s*\n+\s*/g, " ").trim();
+    els.sourceText.value = `${els.sourceText.value.trimEnd()} ${singleLine}`;
   } else {
     els.sourceText.value = value;
   }
@@ -292,6 +298,7 @@ async function loadPdfFromBytes(arrayBuffer, label = "") {
 async function loadPdfFromUrl(url) {
   const trimmed = url.trim();
   if (!trimmed) return;
+  els.arxivResultsPanel.hidden = true;
   setPdfStatus("URL から PDF を取得中...");
   els.loadPdfUrlBtn.disabled = true;
   try {
@@ -308,6 +315,76 @@ async function loadPdfFromUrl(url) {
   } finally {
     els.loadPdfUrlBtn.disabled = false;
   }
+}
+
+async function searchArxivAndShow(query) {
+  const trimmed = query.trim();
+  setPdfStatus(trimmed ? `arXiv を検索中: "${trimmed}" ...` : "arXiv の最新論文を取得中...");
+  els.loadPdfUrlBtn.disabled = true;
+  try {
+    const res = await fetch(`/api/pdf/search?q=${encodeURIComponent(trimmed)}`);
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.detail || `HTTP ${res.status}`);
+    }
+    const items = data.results || [];
+    els.arxivResultsTitle.textContent = trimmed
+      ? `arXiv 検索結果: "${trimmed}"（${items.length} 件）`
+      : `arXiv 最新論文（${items.length} 件）`;
+    els.arxivResultsList.innerHTML = "";
+
+    if (!items.length) {
+      els.arxivResultsList.innerHTML = '<div class="arxiv-item-meta">該当する論文が見つかりませんでした。</div>';
+    } else {
+      for (const item of items) {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "arxiv-item";
+        const authorText =
+          item.authors.join(", ") + (item.author_count > item.authors.length ? " et al." : "");
+        btn.innerHTML = `
+          <div class="arxiv-item-body">
+            <div class="arxiv-item-title"></div>
+            <div class="arxiv-item-meta"></div>
+            <div class="arxiv-item-summary"></div>
+          </div>
+          <span class="arxiv-load-badge">PDF 読込</span>
+        `;
+        btn.querySelector(".arxiv-item-title").textContent = item.title;
+        btn.querySelector(".arxiv-item-meta").textContent = `${item.id} · ${item.published} · ${authorText}`;
+        btn.querySelector(".arxiv-item-summary").textContent = item.summary;
+        btn.addEventListener("click", () => {
+          els.pdfUrlInput.value = item.pdf_url;
+          loadPdfFromUrl(item.pdf_url);
+        });
+        els.arxivResultsList.appendChild(btn);
+      }
+    }
+
+    els.arxivResultsPanel.hidden = false;
+    setPdfStatus("");
+  } catch (err) {
+    setPdfStatus("arXiv 検索エラー: " + err.message, true);
+  } finally {
+    els.loadPdfUrlBtn.disabled = false;
+  }
+}
+
+function handlePdfUrlOrSearchSubmit(rawInput) {
+  const input = rawInput.trim();
+  if (/^https?:\/\//i.test(input)) {
+    loadPdfFromUrl(input);
+    return;
+  }
+  // Direct arXiv ID pattern (e.g. 1706.03762, arXiv:2401.12345v2)
+  const arxivMatch = input.match(/^(?:arxiv:)?(\d{4}\.\d{4,5}(?:v\d+)?)$/i);
+  if (arxivMatch) {
+    const pdfUrl = `https://arxiv.org/pdf/${arxivMatch[1]}.pdf`;
+    els.pdfUrlInput.value = pdfUrl;
+    loadPdfFromUrl(pdfUrl);
+    return;
+  }
+  searchArxivAndShow(input);
 }
 
 async function loadPdfFromFile(file) {
@@ -799,6 +876,7 @@ function updateCharCounter() {
   const len = els.sourceText.value.length;
   els.charCounter.textContent = `文字数: ${len.toLocaleString()} / ${MAX_CHARS.toLocaleString()}`;
   els.clearBtn.hidden = len === 0;
+  els.copySourceBtn.hidden = len === 0;
 }
 
 function setTranslatingUI(active) {
@@ -895,10 +973,14 @@ async function runTranslate() {
 
 /* -------------------- Events -------------------- */
 function bindEvents() {
-  // PDF loading
+  // PDF loading & arXiv search
   els.pdfUrlForm.addEventListener("submit", (e) => {
     e.preventDefault();
-    loadPdfFromUrl(els.pdfUrlInput.value);
+    handlePdfUrlOrSearchSubmit(els.pdfUrlInput.value);
+  });
+
+  els.closeArxivResultsBtn.addEventListener("click", () => {
+    els.arxivResultsPanel.hidden = true;
   });
 
   els.pdfFileInput.addEventListener("change", (e) => {
@@ -1018,6 +1100,22 @@ function bindEvents() {
       updateCharCounter();
     }
     updateLanguageLabels();
+  });
+
+  els.copySourceBtn.addEventListener("click", async () => {
+    if (!els.sourceText.value) return;
+    try {
+      await navigator.clipboard.writeText(els.sourceText.value);
+    } catch {
+      els.sourceText.select();
+      document.execCommand("copy");
+    }
+    els.copySourceBtn.classList.add("copied");
+    els.copySourceBtn.title = "コピーしました";
+    setTimeout(() => {
+      els.copySourceBtn.classList.remove("copied");
+      els.copySourceBtn.title = "原文をコピー";
+    }, 1500);
   });
 
   els.copyBtn.addEventListener("click", async () => {

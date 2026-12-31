@@ -75,7 +75,7 @@ def clean_academic_linebreaks(text: str) -> str:
             else:
                 joined += " " + nxt
         cleaned.append(joined)
-    return "\n\n".join(cleaned)
+    return " ".join(cleaned)
 
 
 def recognize_image_base64(

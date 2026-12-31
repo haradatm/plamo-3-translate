@@ -2,10 +2,12 @@
 
 Apple Silicon Mac 上で `mlx-lm` を用いて **PLaMo 3 Translate (`pfnet/plamo-3-translate-0.8b-MLX-4bit`)** などのローカル MLX モデルを動かし、論文 PDF を読みながら翻訳できる 2 カラム Web アプリケーションです。
 
+![PDF Translator 操作イメージ](docs/screenshot.png)
+
 ## 主な特徴
 
 - **左ペイン（70%）: 論文 PDF ビューア**
-  - **URL 読み込み**: PDF の直リンクはもちろん、`arXiv (/abs/...)` や `OpenReview (/forum?id=...)` のリンクを自動で PDF URL に変換して取得・表示します。
+  - **URL 読み込み / arXiv 検索**: PDF の直リンクや `arXiv (/abs/...)`・`OpenReview (/forum?id=...)`・arXiv ID の直接読み込みに加え、論文キーワード（または空欄）を入力して arXiv を検索し、候補一覧からそのまま取り込めます。
   - **ローカルファイル読み込み**: ファイル選択またはドラッグ＆ドロップでローカル PDF を表示します。
   - **テキスト選択 → 原文へ挿入**: PDF 上のテキストをドラッグ選択するとフローティングメニューが表示され、右側上段の「原文」エリアへ挿入（または挿入して即翻訳）できます。
   - **範囲 OCR → 原文へ挿入**: 「範囲 OCR」モードに切り替えて PDF 上の任意領域をドラッグ選択すると、macOS 標準の **Vision Framework**（`app/bin/vision_ocr`）により画像から高精度 OCR を行い、抽出テキストを原文エリアへ挿入します。
