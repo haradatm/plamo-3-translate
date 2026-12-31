@@ -21,7 +21,7 @@ const state = {
   pdfScale: 1.25,
   pdfPageCount: 0,
   currentPage: 1,
-  pdfMode: "text", // "text" | "ocr"
+  pdfMode: "ocr", // "text" | "ocr"
   pendingSelectedText: "",
   renderToken: 0,
 };
@@ -198,8 +198,13 @@ function insertIntoSource(text, triggerTranslate = false) {
   if (!value) return;
 
   if (els.appendModeCheck.checked && els.sourceText.value.trim()) {
+    const existing = els.sourceText.value.trimEnd();
     const singleLine = value.replace(/\s*\n+\s*/g, " ").trim();
-    els.sourceText.value = `${els.sourceText.value.trimEnd()} ${singleLine}`;
+    if (existing.endsWith("-")) {
+      els.sourceText.value = `${existing.slice(0, -1)}${singleLine}`;
+    } else {
+      els.sourceText.value = `${existing} ${singleLine}`;
+    }
   } else {
     els.sourceText.value = value;
   }
@@ -698,10 +703,14 @@ function renderLanguageList(side, filter = "") {
     btn.className = "lang-option" + (lang.code === currentCode ? " selected" : "");
     btn.innerHTML = `<span>${lang.label}</span><span class="lang-code-tag">${lang.code}</span>`;
     btn.addEventListener("click", () => {
+      const prevCode = side === "source" ? state.sourceLang : state.targetLang;
       if (side === "source") state.sourceLang = lang.code;
       else state.targetLang = lang.code;
       updateLanguageLabels();
       closeAllPopovers();
+      if (prevCode !== lang.code && els.sourceText.value.trim()) {
+        runTranslate();
+      }
     });
     li.appendChild(btn);
     listEl.appendChild(li);
@@ -1064,6 +1073,13 @@ function bindEvents() {
   });
   els.sourceLangSearch.addEventListener("input", (e) => renderLanguageList("source", e.target.value));
   els.targetLangSearch.addEventListener("input", (e) => renderLanguageList("target", e.target.value));
+
+  els.japaneseFormSelect.addEventListener("change", () => {
+    if (els.sourceText.value.trim()) runTranslate();
+  });
+  els.englishVariantSelect.addEventListener("change", () => {
+    if (els.sourceText.value.trim()) runTranslate();
+  });
 
   els.sourceText.addEventListener("input", updateCharCounter);
   els.sourceText.addEventListener("keydown", (e) => {

@@ -97,11 +97,11 @@
         <!-- Row 2: PDF Interaction Mode, Extraction Options, Page/Zoom Controls -->
         <div class="pdf-toolbar pdf-controls-bar">
           <div class="mode-switch" role="group" aria-label="選択モード">
-            <button type="button" class="mode-btn active" id="modeTextBtn" data-mode="text" title="PDF上のテキストをドラッグ選択して原文へ挿入">
+            <button type="button" class="mode-btn" id="modeTextBtn" data-mode="text" title="PDF上のテキストをドラッグ選択して原文へ挿入">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 6.1H3"/><path d="M21 12.1H3"/><path d="M15.1 18H3"/></svg>
               <span>テキスト選択</span>
             </button>
-            <button type="button" class="mode-btn" id="modeOcrBtn" data-mode="ocr" title="範囲をドラッグして画像OCRでテキストを抽出し原文へ挿入">
+            <button type="button" class="mode-btn active" id="modeOcrBtn" data-mode="ocr" title="範囲をドラッグして画像OCRでテキストを抽出し原文へ挿入">
               <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect width="8" height="8" x="8" y="8" rx="1"/></svg>
               <span>範囲 OCR</span>
             </button>
@@ -113,7 +113,7 @@
               <span>改行整形</span>
             </label>
             <label class="mini-check" title="原文エリアを上書きせず末尾に追記">
-              <input type="checkbox" id="appendModeCheck" />
+              <input type="checkbox" id="appendModeCheck" checked />
               <span>追記</span>
             </label>
             <label class="mini-check" title="PDFから原文へ挿入した直後に自動で翻訳を開始">
