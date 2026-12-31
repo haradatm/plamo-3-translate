@@ -23,6 +23,7 @@ const state = {
   currentPage: 1,
   pdfMode: "ocr", // "text" | "ocr"
   pendingSelectedText: "",
+  pendingOcrOverlay: null,
   renderToken: 0,
 };
 
@@ -64,8 +65,8 @@ const els = {
   pdfEmptyState: document.getElementById("pdfEmptyState"),
   pdfPages: document.getElementById("pdfPages"),
   selectionPopover: document.getElementById("selectionPopover"),
-  insertSelectionBtn: document.getElementById("insertSelectionBtn"),
-  insertAndTranslateBtn: document.getElementById("insertAndTranslateBtn"),
+  appendSelectionBtn: document.getElementById("appendSelectionBtn"),
+  replaceSelectionBtn: document.getElementById("replaceSelectionBtn"),
 
   // Translation elements
   sourceLangTrigger: document.getElementById("sourceLangTrigger"),
@@ -193,11 +194,14 @@ function cleanAcademicText(raw) {
   return cleaned.join(" ").trim();
 }
 
-function insertIntoSource(text, triggerTranslate = false) {
+function insertIntoSource(text, mode = "auto") {
   const value = text.trim();
   if (!value) return;
 
-  if (els.appendModeCheck.checked && els.sourceText.value.trim()) {
+  const shouldAppend =
+    mode === "append" || (mode === "auto" && els.appendModeCheck.checked);
+
+  if (shouldAppend && els.sourceText.value.trim()) {
     const existing = els.sourceText.value.trimEnd();
     const singleLine = value.replace(/\s*\n+\s*/g, " ").trim();
     if (existing.endsWith("-")) {
@@ -211,9 +215,37 @@ function insertIntoSource(text, triggerTranslate = false) {
   updateCharCounter();
   els.sourceText.scrollTop = els.sourceText.scrollHeight;
 
-  if (triggerTranslate || els.autoTranslateCheck.checked) {
+  if (els.autoTranslateCheck.checked) {
     runTranslate();
   }
+}
+
+function hideSelectionPopover() {
+  els.selectionPopover.hidden = true;
+  state.pendingSelectedText = "";
+  if (state.pendingOcrOverlay) {
+    state.pendingOcrOverlay.innerHTML = "";
+    state.pendingOcrOverlay = null;
+  }
+}
+
+function showSelectionPopover(text, anchorX, anchorY, ocrOverlay = null) {
+  state.pendingSelectedText = text;
+  if (state.pendingOcrOverlay && state.pendingOcrOverlay !== ocrOverlay) {
+    state.pendingOcrOverlay.innerHTML = "";
+  }
+  state.pendingOcrOverlay = ocrOverlay;
+
+  const defaultAppend = els.appendModeCheck.checked;
+  els.appendSelectionBtn.classList.toggle("primary", defaultAppend);
+  els.replaceSelectionBtn.classList.toggle("primary", !defaultAppend);
+
+  const top = Math.max(60, Math.min(window.innerHeight - 52, anchorY));
+  const left = Math.max(12, Math.min(window.innerWidth - 260, anchorX));
+
+  els.selectionPopover.style.top = `${top}px`;
+  els.selectionPopover.style.left = `${left}px`;
+  els.selectionPopover.hidden = false;
 }
 
 /* -------------------- Split Divider Resize -------------------- */
@@ -259,7 +291,7 @@ function setPdfMode(mode) {
   state.pdfMode = mode;
   els.modeTextBtn.classList.toggle("active", mode === "text");
   els.modeOcrBtn.classList.toggle("active", mode === "ocr");
-  els.selectionPopover.hidden = true;
+  hideSelectionPopover();
 
   document.querySelectorAll(".pdf-page-wrapper").forEach((el) => {
     el.classList.toggle("ocr-mode", mode === "ocr");
@@ -276,7 +308,7 @@ function setPdfMode(mode) {
 
 async function loadPdfFromBytes(arrayBuffer, label = "") {
   setPdfStatus("PDF を読み込み中...");
-  els.selectionPopover.hidden = true;
+  hideSelectionPopover();
 
   try {
     const loadingTask = pdfjsLib.getDocument({ data: new Uint8Array(arrayBuffer) });
@@ -531,10 +563,9 @@ function bindOcrOverlay(overlay, canvas, viewport, dpr) {
         return;
       }
 
-      await runRegionOcr(canvas, left, top, width, height, viewport, dpr);
-      setTimeout(() => {
-        overlay.innerHTML = "";
-      }, 600);
+      const anchorX = bounds.left + left + width / 2 - 110;
+      const anchorY = bounds.top + top - 42;
+      await runRegionOcr(canvas, left, top, width, height, viewport, dpr, overlay, anchorX, anchorY);
     };
 
     window.addEventListener("mousemove", onMove);
@@ -542,7 +573,18 @@ function bindOcrOverlay(overlay, canvas, viewport, dpr) {
   });
 }
 
-async function runRegionOcr(sourceCanvas, left, top, width, height, viewport, dpr) {
+async function runRegionOcr(
+  sourceCanvas,
+  left,
+  top,
+  width,
+  height,
+  viewport,
+  dpr,
+  overlay,
+  anchorX,
+  anchorY
+) {
   setPdfStatus("選択範囲を OCR 認識中...");
   try {
     const scaleX = sourceCanvas.width / viewport.width;
@@ -579,13 +621,24 @@ async function runRegionOcr(sourceCanvas, left, top, width, height, viewport, dp
     }
 
     if (!data.text || !data.text.trim()) {
+      overlay.innerHTML = "";
       setPdfStatus("選択範囲からテキストを検出できませんでした。", true);
       return;
     }
 
-    insertIntoSource(data.text, false);
-    setPdfStatus(`OCR 完了（${data.text.length} 文字を原文へ挿入しました）`);
+    const hasExistingSource = Boolean(els.sourceText.value.trim());
+    if (els.appendModeCheck.checked && hasExistingSource) {
+      setPdfStatus(`OCR 完了（${data.text.length} 文字）— 「原文に追加」または「原文をクリア」を選択してください`);
+      showSelectionPopover(data.text, anchorX, anchorY, overlay);
+    } else {
+      insertIntoSource(data.text, "replace");
+      setPdfStatus(`OCR 完了（${data.text.length} 文字を原文へ挿入しました）`);
+      setTimeout(() => {
+        overlay.innerHTML = "";
+      }, 450);
+    }
   } catch (err) {
+    overlay.innerHTML = "";
     const msg = err.message || String(err);
     setPdfStatus(msg.startsWith("OCR エラー") ? msg : "OCR エラー: " + msg, true);
   }
@@ -595,32 +648,33 @@ function handlePdfTextSelection(e) {
   if (state.pdfMode !== "text") return;
   const sel = window.getSelection();
   if (!sel || sel.isCollapsed) {
-    els.selectionPopover.hidden = true;
+    hideSelectionPopover();
     return;
   }
 
   const anchorNode = sel.anchorNode;
   if (!anchorNode || !els.pdfPages.contains(anchorNode)) {
-    els.selectionPopover.hidden = true;
+    hideSelectionPopover();
     return;
   }
 
   const rawText = sel.toString().trim();
   if (!rawText) {
-    els.selectionPopover.hidden = true;
+    hideSelectionPopover();
     return;
   }
 
-  state.pendingSelectedText = els.joinLinesCheck.checked ? cleanAcademicText(rawText) : rawText;
+  const cleaned = els.joinLinesCheck.checked ? cleanAcademicText(rawText) : rawText;
+  if (!els.sourceText.value.trim()) {
+    hideSelectionPopover();
+    insertIntoSource(cleaned, "replace");
+    setPdfStatus(`原文へ挿入しました（${cleaned.length} 文字）`);
+    return;
+  }
 
   const range = sel.getRangeAt(0);
   const rect = range.getBoundingClientRect();
-  const top = Math.max(60, rect.top - 40);
-  const left = Math.max(12, Math.min(window.innerWidth - 220, rect.left + rect.width / 2 - 90));
-
-  els.selectionPopover.style.top = `${top}px`;
-  els.selectionPopover.style.left = `${left}px`;
-  els.selectionPopover.hidden = false;
+  showSelectionPopover(cleaned, rect.left + rect.width / 2 - 110, rect.top - 42, null);
 }
 
 function scrollToPage(pageNum) {
@@ -1041,21 +1095,39 @@ function bindEvents() {
     setTimeout(() => handlePdfTextSelection(e), 10);
   });
 
-  els.insertSelectionBtn.addEventListener("click", () => {
-    insertIntoSource(state.pendingSelectedText, false);
-    els.selectionPopover.hidden = true;
+  els.appendSelectionBtn.addEventListener("click", () => {
+    const text = state.pendingSelectedText;
+    hideSelectionPopover();
     window.getSelection()?.removeAllRanges();
+    insertIntoSource(text, "append");
+    setPdfStatus(`原文へ追加しました（${text.length} 文字）`);
   });
 
-  els.insertAndTranslateBtn.addEventListener("click", () => {
-    insertIntoSource(state.pendingSelectedText, true);
-    els.selectionPopover.hidden = true;
+  els.replaceSelectionBtn.addEventListener("click", () => {
+    const text = state.pendingSelectedText;
+    hideSelectionPopover();
     window.getSelection()?.removeAllRanges();
+    insertIntoSource(text, "replace");
+    setPdfStatus(`原文をクリアして挿入しました（${text.length} 文字）`);
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (els.selectionPopover.hidden) return;
+    if (e.key === "Escape") {
+      hideSelectionPopover();
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (els.appendModeCheck.checked) {
+        els.appendSelectionBtn.click();
+      } else {
+        els.replaceSelectionBtn.click();
+      }
+    }
   });
 
   document.addEventListener("mousedown", (e) => {
     if (!e.target.closest(".selection-popover")) {
-      els.selectionPopover.hidden = true;
+      hideSelectionPopover();
     }
     if (!e.target.closest(".lang-combobox")) {
       closeAllPopovers();
